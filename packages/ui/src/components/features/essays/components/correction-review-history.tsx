@@ -208,7 +208,7 @@ function ChangeCard({
         </span>
       </div>
       <div className="grid md:grid-cols-2">
-        <VersionValue label="Enviada pelo professor">{before}</VersionValue>
+        <VersionValue label="Versão original">{before}</VersionValue>
         <VersionValue label="Publicada para o aluno">{after}</VersionValue>
       </div>
     </article>
@@ -294,14 +294,14 @@ function CorrectionChanges({
           <p className="mt-1 text-sm text-slate-500">
             {audience === "teacher"
               ? "Compare sua correção com a versão final disponibilizada ao aluno."
-              : "Compare a correção enviada pelo professor com a versão final disponibilizada ao aluno."}
+              : "Compare a proposta original de correção com a versão final disponibilizada ao aluno."}
           </p>
         </div>
 
         {!hasChanges && (
           <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
             <p className="font-bold">Aprovada sem alterações</p>
-            <p className="mt-1 text-sm">A correção do professor foi publicada como enviada.</p>
+            <p className="mt-1 text-sm">A proposta de correção foi publicada sem alterações.</p>
           </div>
         )}
 
@@ -468,7 +468,14 @@ export function CorrectionReviewHistory({
     return <CorrectionPayloadView essayText={essayText} payload={publishedPayload} />;
   }
 
-  const originalLabel = audience === "teacher" ? "Minha correção" : "Versão do professor";
+  const originalLabel =
+    audience === "teacher"
+      ? "Minha correção"
+      : approvedRound.source === "ai"
+        ? "Versão da IA"
+        : approvedRound.source === "admin"
+          ? "Correção manual"
+          : "Versão do professor";
 
   return (
     <div className="space-y-8">

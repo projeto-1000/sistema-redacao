@@ -45,7 +45,12 @@ export default function GradedEssaysRow({ essay }: GradedEssaysRowProps) {
           Corretor
         </span>
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium text-slate-700">{essay.teacher_name}</span>
+          <span className="truncate text-sm font-medium text-slate-700">
+            {essay.teacher_name ??
+              (essay.correction_mode === "ai"
+                ? "Revisão administrativa"
+                : "Corretor não informado")}
+          </span>
         </div>
       </div>
 

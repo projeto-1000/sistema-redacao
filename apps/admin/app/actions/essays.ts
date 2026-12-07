@@ -46,6 +46,7 @@ interface ReviewHistorySubmissionRow {
   submitted_at: string;
   status: CorrectionReviewHistoryRound["status"];
   payload: unknown;
+  source: CorrectionReviewHistoryRound["source"];
 }
 
 interface ReviewHistoryActionRow {
@@ -62,7 +63,7 @@ async function getCorrectionReviewHistory(
 ): Promise<CorrectionReviewHistoryRound[]> {
   const { data: submissions, error: submissionsError } = await supabase
     .from("correction_review_submissions")
-    .select("id, round_number, submitted_at, status, payload")
+    .select("id, round_number, submitted_at, status, payload, source")
     .eq("essay_id", essayId)
     .order("round_number", { ascending: true });
 
@@ -121,6 +122,7 @@ async function getCorrectionReviewHistory(
     return [
       {
         id: submission.id,
+        source: submission.source,
         roundNumber: submission.round_number,
         submittedAt: submission.submitted_at,
         status: submission.status,
@@ -170,6 +172,8 @@ export async function getEssaysByStatus({
     `,
     { count: "exact" }
   );
+
+  query = query.eq("correction_mode", "manual");
 
   if (limit) {
     query = query.limit(limit);
@@ -372,13 +376,20 @@ export async function getGradedEssay(id: string) {
 
   const { student, teacher, ...essayData } = essay;
   const reviewHistory = await getCorrectionReviewHistory(supabase, essayData.id);
+  const approvedReview = [...reviewHistory]
+    .reverse()
+    .find((review) => review.status === "approved" || review.status === "approved_with_changes");
 
   return {
     ...essayData,
     reviewHistory,
     highlights: normalizeCorrectionHighlights(essayData.highlights),
     student_name: student.full_name,
-    teacher_name: teacher?.full_name ?? "Corretor não informado",
+    teacher_name:
+      teacher?.full_name ??
+      (essayData.correction_mode === "ai"
+        ? `${approvedReview?.action?.adminName ?? "Administrador"} (${approvedReview?.source === "ai" ? "revisão de IA" : "correção manual"})`
+        : "Corretor não informado"),
     scores: {
       c1: essayData.score_c1,
       c2: essayData.score_c2,

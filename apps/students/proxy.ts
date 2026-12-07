@@ -2,6 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/session";
 
 export async function proxy(request: NextRequest) {
+  // This machine endpoint authenticates its own bearer secret, without a student session.
+  if (request.nextUrl.pathname === "/api/ai-corrections/process") {
+    return NextResponse.next();
+  }
   if (request.nextUrl.pathname.startsWith("/api/webhooks")) {
     return NextResponse.next();
   }

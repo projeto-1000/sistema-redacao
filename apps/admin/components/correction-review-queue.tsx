@@ -30,7 +30,7 @@ export default function CorrectionReviewQueue({ result }: CorrectionReviewQueueP
           Nenhuma correção aguardando revisão no momento.
         </h3>
         <p className="max-w-sm text-sm leading-relaxed text-slate-600">
-          As correções supervisionadas enviadas pelos professores aparecerão aqui.
+          As propostas geradas por IA e as correções supervisionadas de professores aparecerão aqui.
         </p>
       </div>
     );

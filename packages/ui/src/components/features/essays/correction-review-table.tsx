@@ -40,7 +40,7 @@ export function CorrectionReviewTable({
         </div>
         {showTeacher && (
           <div className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
-            Professor
+            Origem
           </div>
         )}
         <div className="text-center text-[10px] font-bold tracking-widest whitespace-nowrap text-slate-400 uppercase">
@@ -90,7 +90,7 @@ export function CorrectionReviewTable({
           {showTeacher && (
             <div className="col-span-2 min-w-0 lg:col-span-1">
               <span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase lg:hidden">
-                Professor
+                Origem
               </span>
               <p className="truncate text-sm font-medium text-slate-700">{review.teacherName}</p>
             </div>

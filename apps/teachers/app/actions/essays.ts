@@ -44,6 +44,7 @@ interface ReviewHistorySubmissionRow {
   submitted_at: string;
   status: CorrectionReviewHistoryRound["status"];
   payload: unknown;
+  source: CorrectionReviewHistoryRound["source"];
 }
 
 interface ReviewHistoryActionRow {
@@ -76,7 +77,7 @@ async function getCorrectionReviewHistory(
 ): Promise<CorrectionReviewHistoryRound[]> {
   const { data: submissions, error: submissionsError } = await supabase
     .from("correction_review_submissions")
-    .select("id, round_number, submitted_at, status, payload")
+    .select("id, round_number, submitted_at, status, payload, source")
     .eq("essay_id", essayId)
     .eq("teacher_id", teacherId)
     .order("round_number", { ascending: true });
@@ -136,6 +137,7 @@ async function getCorrectionReviewHistory(
     return [
       {
         id: submission.id,
+        source: submission.source,
         roundNumber: submission.round_number,
         submittedAt: submission.submitted_at,
         status: submission.status,
@@ -212,6 +214,8 @@ export async function getEssaysByStatus({
     `,
     { count: "exact" }
   );
+
+  query = query.eq("correction_mode", "manual");
 
   if (limit) {
     query = query.limit(limit);

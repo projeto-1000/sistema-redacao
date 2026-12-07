@@ -12,16 +12,22 @@ import type { CorrectionPayload } from "@repo/types";
 import { Clock, Pencil, UserPen } from "lucide-react";
 import { useState } from "react";
 import { formatDate } from "@repo/utils";
+import { useReviewDraft } from "@/hooks/use-review-draft";
 
 interface CorrectionReviewWorkspaceProps {
   review: PendingCorrectionReviewDetails;
 }
 
 export function CorrectionReviewWorkspace({ review }: CorrectionReviewWorkspaceProps) {
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(Boolean(review.draft));
+  const { saveDraft, getRevision, draftError } = useReviewDraft(
+    review.essay.id,
+    review.id,
+    review.draftRevision
+  );
 
   const handleApproveWithChanges = (payload: CorrectionPayload) =>
-    approveSupervisedCorrectionWithChanges(review.id, payload);
+    approveSupervisedCorrectionWithChanges(review.id, payload, getRevision());
 
   return (
     <>
@@ -34,7 +40,11 @@ export function CorrectionReviewWorkspace({ review }: CorrectionReviewWorkspaceP
             <div className="min-w-0">
               <p className="font-bold">Revisão da correção</p>
               <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-500">
-                <span className="font-medium text-slate-700">{review.teacher.name}</span>
+                <span className="font-medium text-slate-700">
+                  {review.source === "ai"
+                    ? "Correção gerada por IA"
+                    : (review.teacher?.name ?? "Correção manual")}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1.5">
                   <Clock className="size-3.5" />
@@ -53,12 +63,14 @@ export function CorrectionReviewWorkspace({ review }: CorrectionReviewWorkspaceP
           <p className="text-sm text-slate-500">
             {isEditing
               ? "Faça os ajustes necessários e aprove a correção ao finalizar."
-              : "Confira a correção enviada pelo professor e escolha o próximo passo."}
+              : "Confira a proposta de correção e escolha o próximo passo."}
           </p>
 
           {!isEditing && (
             <div className="flex flex-wrap items-center gap-2">
-              <ReturnCorrectionReviewDialog submissionId={review.id} />
+              {review.source === "teacher" && (
+                <ReturnCorrectionReviewDialog submissionId={review.id} />
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -74,6 +86,12 @@ export function CorrectionReviewWorkspace({ review }: CorrectionReviewWorkspaceP
         </div>
       </div>
 
+      {draftError && (
+        <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">
+          {draftError}
+        </p>
+      )}
+
       <EssayCorrectionWorkspace
         essay={{
           id: review.essay.id,
@@ -85,13 +103,14 @@ export function CorrectionReviewWorkspace({ review }: CorrectionReviewWorkspaceP
           motivational_texts: review.essay.motivationalTexts,
           motivational_texts_load_error: review.essay.motivationalTextsLoadError,
         }}
-        initialDraft={review.payload}
+        initialDraft={review.draft ?? review.payload}
+        onAutoSave={isEditing ? saveDraft : undefined}
         onSaveCorrection={handleApproveWithChanges}
         redirectPath="/redacoes-pendentes?tab=revisoes"
         readOnly={!isEditing}
-        saveButtonLabel="Aprovar com alterações"
+        saveButtonLabel="Aprovar e liberar correção"
         savingLabel="Aprovando..."
-        successMessage="Correção aprovada com alterações e enviada ao aluno."
+        successMessage="Correção aprovada e enviada ao aluno."
       />
     </>
   );

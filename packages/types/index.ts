@@ -91,6 +91,7 @@ export interface Competencies {
 // }
 
 export type CorrectionCompetencyId = "c1" | "c2" | "c3" | "c4" | "c5";
+export type CorrectionSource = "teacher" | "ai" | "admin";
 
 export interface CorrectionHighlight {
   id: string;
@@ -133,6 +134,7 @@ export interface CorrectionReviewHistoryRound {
   status: CorrectionReviewSubmissionStatus;
   payload: CorrectionPayload;
   action: CorrectionReviewHistoryAction | null;
+  source?: CorrectionSource;
 }
 
 export type EssayType = {
@@ -190,9 +192,21 @@ export interface CorrectionReviewListItem {
   dueDate: string;
   remainingBusinessSeconds: number;
   submittedAt: string;
+  source?: CorrectionSource;
 }
 
+export type AiCorrectionJobStatus =
+  | "queued"
+  | "processing"
+  | "retry_wait"
+  | "failed"
+  | "awaiting_review"
+  | "manual"
+  | "completed"
+  | "cancelled";
+
 export interface GradedEssayListItem {
+  correction_mode?: "manual" | "ai";
   id: string;
   title: string;
   correction_date: string;

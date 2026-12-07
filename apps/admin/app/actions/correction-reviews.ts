@@ -8,11 +8,12 @@ import {
 import { sendEssayCorrectionAvailableEmail } from "@repo/email";
 import type {
   CorrectionPayload,
+  CorrectionSource,
   CorrectionReviewListItem,
   EssayStatus,
   MotivationalText,
 } from "@repo/types";
-import { finalCorrectionSchema } from "@repo/validators";
+import { finalCorrectionSchema, draftCorrectionSchema } from "@repo/validators";
 import { revalidatePath } from "next/cache";
 
 // type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
@@ -36,7 +37,7 @@ interface ReviewListEssayRelation {
 
 interface ReviewTeacherRelation {
   id: string;
-  full_name: string;
+  full_name: string | null;
 }
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
@@ -62,10 +63,10 @@ export interface PendingCorrectionReviewDetails {
   id: string;
   roundNumber: number;
   submittedAt: string;
-  teacher: {
-    id: string;
-    name: string;
-  };
+  source: CorrectionSource;
+  teacher: { id: string; name: string } | null;
+  draft: CorrectionPayload | null;
+  draftRevision: number;
   essay: {
     id: string;
     title: string;
@@ -175,7 +176,8 @@ export async function getPendingCorrectionReviews({
         id,
         round_number,
         submitted_at,
-        essay:essays!correction_review_submissions_essay_id_fkey(
+        source,
+        essay:essays!correction_review_submissions_essay_id_fkey!inner(
           title,
           due_date,
           essay_remaining_business_seconds,
@@ -188,6 +190,7 @@ export async function getPendingCorrectionReviews({
       { count: "exact" }
     )
     .eq("status", "pending_review")
+    .eq("essay.status", "correcting")
     .order("submitted_at", { ascending: true })
     .range(rangeStart, rangeEnd);
 
@@ -203,14 +206,23 @@ export async function getPendingCorrectionReviews({
 
   const reviews = data.map((submission) => {
     const essay = submission.essay as unknown as ReviewListEssayRelation;
-    const teacher = submission.teacher as unknown as Pick<ReviewTeacherRelation, "full_name">;
+    const teacher = submission.teacher as unknown as Pick<
+      ReviewTeacherRelation,
+      "full_name"
+    > | null;
 
     return {
       id: submission.id,
       essayTitle: essay.title,
       studentName: essay.student?.full_name ?? "Aluno não identificado",
       studentAvatarUrl: essay.student?.avatar_url ?? null,
-      teacherName: teacher.full_name,
+      teacherName:
+        submission.source === "ai"
+          ? "Inteligência artificial"
+          : submission.source === "admin"
+            ? "Administrador"
+            : (teacher?.full_name ?? "Professor não identificado"),
+      source: submission.source as CorrectionSource,
       roundNumber: submission.round_number,
       submittedAt: submission.submitted_at,
       dueDate: essay.due_date,
@@ -255,7 +267,8 @@ export async function approveSupervisedCorrection(submissionId: string): Promise
 
 export async function approveSupervisedCorrectionWithChanges(
   submissionId: string,
-  payload: CorrectionPayload
+  payload: CorrectionPayload,
+  expectedRevision: number | null = null
 ): Promise<{
   success: boolean;
   error?: string;
@@ -275,11 +288,23 @@ export async function approveSupervisedCorrectionWithChanges(
   }
 
   const supabase = await createClient();
+  const { data: original, error: originalError } = await supabase
+    .from("correction_review_submissions")
+    .select("payload")
+    .eq("id", submissionId)
+    .eq("status", "pending_review")
+    .maybeSingle();
+  const originalPayload = original ? finalCorrectionSchema.safeParse(original.payload) : null;
+  if (originalError || !originalPayload?.success) {
+    return { success: false, error: "A revisão não está mais disponível. Atualize a página." };
+  }
+  const unchanged = JSON.stringify(originalPayload.data) === JSON.stringify(validationResult.data);
   const { data: approvalRows, error: approvalError } = await supabase.rpc(
-    "approve_supervised_correction_with_changes",
+    "approve_correction_review",
     {
       p_submission_id: submissionId,
-      p_payload: validationResult.data,
+      p_payload: unchanged ? null : validationResult.data,
+      p_expected_revision: expectedRevision,
     }
   );
 
@@ -360,7 +385,8 @@ export async function getPendingCorrectionReview(
         round_number,
         submitted_at,
         payload,
-        essay:essays!correction_review_submissions_essay_id_fkey(
+        source,
+        essay:essays!correction_review_submissions_essay_id_fkey!inner(
           id,
           title,
           content,
@@ -377,6 +403,7 @@ export async function getPendingCorrectionReview(
     )
     .eq("id", submissionId)
     .eq("status", "pending_review")
+    .eq("essay.status", "correcting")
     .maybeSingle();
 
   if (error) {
@@ -395,11 +422,22 @@ export async function getPendingCorrectionReview(
       submissionId: submission.id,
       issues: payloadResult.error.flatten(),
     });
-    throw new Error("A correção enviada pelo professor possui dados inválidos.");
+    throw new Error("A correção enviada para revisão possui dados inválidos.");
   }
 
   const essay = submission.essay as unknown as ReviewEssayRelation;
-  const teacher = submission.teacher as unknown as ReviewTeacherRelation;
+  const teacher = submission.teacher as unknown as ReviewTeacherRelation | null;
+  const { data: auth } = await supabase.auth.getUser();
+  const { data: workspace, error: workspaceError } = await supabase
+    .from("correction_review_workspaces")
+    .select("payload, revision")
+    .eq("essay_id", essay.id)
+    .eq("submission_id", submission.id)
+    .eq("reviewer_id", auth.user?.id ?? "")
+    .maybeSingle();
+  if (workspaceError) throw new Error("Não foi possível recuperar o rascunho da revisão.");
+  const draft = workspace ? draftCorrectionSchema.safeParse(workspace.payload) : null;
+  if (draft && !draft.success) throw new Error("O rascunho da revisão possui dados inválidos.");
 
   const { data: motivationalTexts, error: motivationalTextsError } = await supabase
     .from("motivational_texts")
@@ -432,10 +470,12 @@ export async function getPendingCorrectionReview(
     id: submission.id,
     roundNumber: submission.round_number,
     submittedAt: submission.submitted_at,
-    teacher: {
-      id: teacher.id,
-      name: teacher.full_name,
-    },
+    source: submission.source as CorrectionSource,
+    teacher: teacher
+      ? { id: teacher.id, name: teacher.full_name ?? "Professor não identificado" }
+      : null,
+    draft: draft?.success ? draft.data : null,
+    draftRevision: workspace?.revision ?? 0,
     essay: {
       id: essay.id,
       title: essay.title,
@@ -448,4 +488,56 @@ export async function getPendingCorrectionReview(
     },
     payload: payloadResult.data,
   };
+}
+
+export async function saveReviewWorkspace(
+  essayId: string,
+  submissionId: string | null,
+  payload: CorrectionPayload,
+  expectedRevision: number
+) {
+  const validated = draftCorrectionSchema.safeParse(payload);
+  if (!validated.success || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+    return { success: false, error: "O rascunho contém dados inválidos." };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("save_correction_review_workspace", {
+    p_essay_id: essayId,
+    p_submission_id: submissionId,
+    p_payload: validated.data,
+    p_expected_revision: expectedRevision,
+  });
+  if (error || typeof data !== "number") {
+    return {
+      success: false,
+      error:
+        "Não foi possível salvar. A revisão pode ter sido alterada em outra aba; recarregue a página.",
+    };
+  }
+  return { success: true, revision: data };
+}
+
+export async function approveManualAiCorrection(
+  jobId: string,
+  payload: CorrectionPayload,
+  expectedRevision: number
+) {
+  const validated = finalCorrectionSchema.safeParse(payload);
+  if (!validated.success)
+    return { success: false, error: "Preencha todos os campos obrigatórios da correção." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("approve_manual_ai_correction", {
+    p_job_id: jobId,
+    p_payload: validated.data,
+    p_expected_revision: expectedRevision,
+  });
+  const approval = (data as CorrectionApprovalResult[] | null)?.[0];
+  if (error || !approval)
+    return {
+      success: false,
+      error: "Não foi possível finalizar. Verifique se a correção ainda está atribuída a você.",
+    };
+  await runCorrectionApprovalEffects(supabase, approval);
+  revalidateCorrectionReviewPaths(approval.submission_id);
+  return { success: true };
 }
