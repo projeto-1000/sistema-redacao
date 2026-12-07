@@ -190,15 +190,16 @@ $$;
 create trigger guard_ai_essay_changes before update on public.essays
   for each row execute function public.guard_ai_essay_changes();
 
-drop policy "Teachers can read available or assigned essays" on public.essays;
-create policy "Teachers can read available or assigned essays" on public.essays for select to authenticated
-using (public.get_my_role() = 'TEACHER' and correction_mode = 'manual'
-  and (teacher_id is null or teacher_id = auth.uid()));
-drop policy "Teachers can claim or update assigned essays" on public.essays;
-create policy "Teachers can claim or update assigned essays" on public.essays for update to authenticated
-using (public.get_my_role() = 'TEACHER' and correction_mode = 'manual'
-  and (teacher_id is null or teacher_id = auth.uid()) and status in ('pending', 'correcting'))
-with check (teacher_id = auth.uid() and correction_mode = 'manual');
+-- Existing environments may have different names for their teacher policies.
+-- Restrictive policies constrain every permissive grant without replacing it;
+-- they preserve existing manual access and never grant access on their own.
+create policy "Teachers cannot read AI essays" on public.essays
+as restrictive for select to authenticated
+using (public.get_my_role() is distinct from 'TEACHER' or correction_mode = 'manual');
+create policy "Teachers cannot update AI essays" on public.essays
+as restrictive for update to authenticated
+using (public.get_my_role() is distinct from 'TEACHER' or correction_mode = 'manual')
+with check (public.get_my_role() is distinct from 'TEACHER' or correction_mode = 'manual');
 
 -- UTF-16 positions match JavaScript offsets, including characters outside the BMP.
 create function public.correction_utf16_position(p_text text, p_offset integer)

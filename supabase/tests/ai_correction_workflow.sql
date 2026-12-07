@@ -3,6 +3,17 @@
 \set ON_ERROR_STOP on
 begin;
 
+-- Simulate legacy DEV policies with different names and no AI mode filter.
+-- The new restrictive guards must work regardless of permissive policy names.
+drop policy if exists "Teachers can read available or assigned essays" on public.essays;
+drop policy if exists "Teachers can claim or update assigned essays" on public.essays;
+create policy "Legacy teacher essay visibility" on public.essays for select to authenticated
+using (public.get_my_role() = 'TEACHER' and (teacher_id is null or teacher_id = auth.uid()));
+create policy "Legacy teacher essay assignment" on public.essays for update to authenticated
+using (public.get_my_role() = 'TEACHER' and (teacher_id is null or teacher_id = auth.uid())
+  and status in ('pending', 'correcting'))
+with check (teacher_id = auth.uid());
+
 -- Follow the repository fixture pattern: suppress unrelated application triggers
 -- during synthetic identity/topic creation, then restore them for the workflow.
 set local session_replication_role = replica;
@@ -103,6 +114,12 @@ $$;
 set local "request.jwt.claims" = '{"role":"authenticated","sub":"17000000-0000-4000-8000-000000000003"}';
 do $$
 begin
+ if not exists(select 1 from public.essays where id='37000000-0000-4000-8000-000000000001') then
+   raise exception 'Teacher lost access to available manual work';
+ end if;
+ update public.essays set teacher_id=auth.uid(),status='correcting'
+ where id='37000000-0000-4000-8000-000000000001';
+ if not found then raise exception 'Teacher cannot claim available manual work'; end if;
  if exists(select 1 from public.essays where id='37000000-0000-4000-8000-000000000002') then raise exception 'Teacher can read unassigned AI work'; end if;
  update public.essays set teacher_id=auth.uid(),status='correcting' where id='37000000-0000-4000-8000-000000000002';
  if found then raise exception 'Teacher claimed AI work'; end if;
